@@ -5,40 +5,183 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>QuantaScale TaskBoard MCP App</title>
 <style>
-  body { margin: 0; padding: 16px; background: #070B14; color: #F8FAFC; font-family: system-ui, sans-serif; }
-  h2 { margin: 0 0 12px; font-size: 18px; color: #38BDF8; }
-  .item { padding: 12px; border-radius: 10px; background: #0F172A; border: 1px solid #1E293B; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  button { padding: 6px 12px; border-radius: 8px; border: none; background: #10B981; color: #060913; font-weight: 800; cursor: pointer; }
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 14px; background: #070B14; color: #F8FAFC; font-family: system-ui, sans-serif; }
+  h2 { margin: 0 0 10px; font-size: 16px; color: #38BDF8; display: flex; justify-content: space-between; align-items: center; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #1E293B; color: #94A3B8; }
+  form { display: flex; gap: 6px; margin-bottom: 12px; }
+  input, select { padding: 8px 10px; border-radius: 8px; border: 1px solid #334155; background: #0F172A; color: #F8FAFC; font-size: 13px; }
+  input { flex: 1; min-width: 0; }
+  .filters { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tab { padding: 4px 10px; border-radius: 6px; background: #0F172A; border: 1px solid #1E293B; color: #94A3B8; font-size: 12px; cursor: pointer; }
+  .tab.active { background: #1E293B; color: #38BDF8; border-color: #38BDF8; }
+  .item { padding: 10px 12px; border-radius: 10px; background: #0F172A; border: 1px solid #1E293B; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .title { font-weight: 700; font-size: 13px; }
+  .meta { font-size: 11px; color: #94A3B8; margin-top: 2px; }
+  .actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+  button { padding: 6px 10px; border-radius: 7px; border: none; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .btn-primary { background: #10B981; color: #060913; }
+  .btn-ghost { background: #1E293B; color: #E2E8F0; }
+  .btn-del { background: #3F1D2B; color: #FDA4AF; }
 </style>
 </head>
 <body>
-  <h2>QuantaScale Side-Pane TaskBoard</h2>
+  <h2>QuantaScale Side-Pane TaskBoard <span class="badge" id="syncBadge">Persistent JSON</span></h2>
+  <form id="addForm">
+    <input id="titleInput" placeholder="Add coding task (e.g. Fix checkout Zod schema)..." required />
+    <select id="prioSelect" aria-label="Priority">
+      <option value="high">High</option>
+      <option value="med" selected>Med</option>
+      <option value="low">Low</option>
+    </select>
+    <button type="submit" class="btn-primary">Add</button>
+  </form>
+  <div class="filters">
+    <button type="button" class="tab active" data-filter="all">All</button>
+    <button type="button" class="tab" data-filter="todo">Todo</button>
+    <button type="button" class="tab" data-filter="in_progress">In Progress</button>
+    <button type="button" class="tab" data-filter="done">Done</button>
+  </div>
   <div id="board"></div>
   <script>
-    const DEFAULT_TASKS = [
-      { id: "t1", title: "Add Zod validation to /api/notes", status: "todo" },
-      { id: "t2", title: "Run /browser mobile 390px QA", status: "in_progress" },
-      { id: "t3", title: "Ship PulseBoard demo repo", status: "done" }
+    let tasks = [
+      { id: "t1", title: "Add Zod validation to API routes", status: "todo", priority: "high" },
+      { id: "t2", title: "Run /browser mobile 390px QA check", status: "in_progress", priority: "med" },
+      { id: "t3", title: "Verify build and unit tests pass", status: "done", priority: "low" }
     ];
-    function render(tasks) {
-      document.getElementById("board").innerHTML = tasks.map(t => `
+    let currentFilter = "all";
+    let rpcId = 100;
+    const pendingRpc = new Map();
+
+    function callMcpTool(name, args) {
+      const id = ++rpcId;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => { pendingRpc.delete(id); resolve(null); }, 1500);
+        pendingRpc.set(id, (res) => { clearTimeout(timer); resolve(res); });
+        window.parent.postMessage({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: args || {} }
+        }, "*");
+      });
+    }
+
+    window.addEventListener("message", (ev) => {
+      const msg = ev.data || {};
+      if (msg.id && pendingRpc.has(msg.id)) {
+        const cb = pendingRpc.get(msg.id);
+        pendingRpc.delete(msg.id);
+        cb(msg.result);
+      }
+      if (msg.method === "ui/notifications/tool-result" && msg.params?.content?.[0]?.text) {
+        try {
+          const parsed = JSON.parse(msg.params.content[0].text);
+          if (Array.isArray(parsed.tasks)) { tasks = parsed.tasks; render(); }
+        } catch {}
+      }
+    });
+
+    function nextStatus(s) {
+      return s === "todo" ? "in_progress" : s === "in_progress" ? "done" : "todo";
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+    }
+
+    function render() {
+      const list = currentFilter === "all" ? tasks : tasks.filter((t) => t.status === currentFilter);
+      const board = document.getElementById("board");
+      if (!list.length) {
+        board.innerHTML = '<div style="color:#94A3B8;font-size:13px;padding:12px">No tasks in this view.</div>';
+        return;
+      }
+      board.innerHTML = list.map((t) => `
         <div class="item">
           <div>
-            <div style="font-weight:700">${t.title}</div>
-            <div style="font-size:12px;color:#94A3B8">${t.status.toUpperCase()}</div>
+            <div class="title">${escapeHtml(t.title)}</div>
+            <div class="meta">${escapeHtml(t.status.toUpperCase())} · ${escapeHtml((t.priority || "med").toUpperCase())}</div>
           </div>
-          <button onclick="sendToAgent('${t.title.replace(/'/g, '')}')">Ask Agent</button>
+          <div class="actions">
+            <button type="button" class="btn-ghost" data-act="cycle" data-id="${escapeHtml(t.id)}">Cycle</button>
+            <button type="button" class="btn-primary" data-act="ask" data-id="${escapeHtml(t.id)}">Ask Agent</button>
+            <button type="button" class="btn-del" data-act="del" data-id="${escapeHtml(t.id)}">×</button>
+          </div>
         </div>
       `).join("");
     }
-    function sendToAgent(title) {
-      window.parent.postMessage({
-        jsonrpc: "2.0",
-        method: "ui/message",
-        params: { role: "user", content: [{ type: "text", text: "Execute task from TaskBoard: " + title }] }
-      }, "*");
-    }
-    render(DEFAULT_TASKS);
+
+    document.getElementById("addForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("titleInput");
+      const title = input.value.trim();
+      if (!title) return;
+      const priority = document.getElementById("prioSelect").value;
+      const res = await callMcpTool("app_add_task", { title, priority });
+      if (res?.content?.[0]?.text) {
+        try {
+          const parsed = JSON.parse(res.content[0].text);
+          if (Array.isArray(parsed.tasks)) tasks = parsed.tasks;
+        } catch {}
+      } else {
+        tasks.unshift({ id: "t-" + Date.now(), title, status: "todo", priority });
+      }
+      input.value = "";
+      render();
+    });
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = btn.dataset.filter;
+        render();
+      });
+    });
+
+    document.getElementById("board").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const task = tasks.find((t) => t.id === id);
+      if (!task) return;
+
+      if (btn.dataset.act === "ask") {
+        window.parent.postMessage({
+          jsonrpc: "2.0",
+          method: "ui/message",
+          params: {
+            role: "user",
+            content: [{ type: "text", text: "Execute task from TaskBoard (" + task.priority + "): " + task.title }]
+          }
+        }, "*");
+        return;
+      }
+      if (btn.dataset.act === "cycle") {
+        const status = nextStatus(task.status);
+        task.status = status;
+        render();
+        await callMcpTool("app_update_status", { id, status });
+        return;
+      }
+      if (btn.dataset.act === "del") {
+        tasks = tasks.filter((t) => t.id !== id);
+        render();
+        await callMcpTool("app_delete_task", { id });
+      }
+    });
+
+    callMcpTool("open_tasks", {}).then((res) => {
+      if (res?.content?.[0]?.text) {
+        try {
+          const parsed = JSON.parse(res.content[0].text);
+          if (Array.isArray(parsed.tasks)) tasks = parsed.tasks;
+        } catch {}
+      }
+      render();
+    });
+    render();
   </script>
 </body>
 </html>

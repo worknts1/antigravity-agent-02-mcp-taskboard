@@ -1,16 +1,19 @@
-# Agent 02 — Interactive Side-Pane TaskBoard (`ui://` MCP App, 100% Free Tier)
+# Agent 02 — Persistent Side-Pane TaskBoard (`ui://` MCP App, 100% Free Tier)
 
-Part of the **QuantaScale 5 Free Antigravity Agents** collection.
+Part of the **QuantaScale 5 Free Antigravity Agents** toolkit.
 
 ## Why ChatGPT / Claude Web Can't Build This
-ChatGPT Canvas and Claude Artifacts are isolated read/preview panes. They cannot mount an interactive **MCP App** (`ui://tasks/app.html`) as a live tab inside your IDE/App **Auxiliary Side Pane** + **Global Sidebar**, call hidden `visibility: ["app"]` backend tools, and inject clicked tasks back into your next coding agent turn via JSON-RPC.
+ChatGPT Canvas and Claude Artifacts are isolated read/preview panes. They cannot mount a persistent **MCP App** (`ui://tasks/app.html`) as a live tab inside your IDE/App **Auxiliary Side Pane** + **Global Sidebar**, save state to disk via hidden `visibility: ["app"]` tools, and trigger coding agent turns via JSON-RPC.
 
-## How It Works on Free Antigravity (`Gemini 4 Hydrogen`)
-1. `server.py` exposes `open_tasks` with `_meta.ui.resourceUri = "ui://tasks/app.html"` and `com.google.antigravity/ui` entrypoints (`aux_pane` and `global`).
-2. `app_save_board` uses `visibility: ["app"]` so only the UI calls it—keeping the model's tool list clean.
-3. Add `mcp_config.sample.json` to `~/.gemini/antigravity/mcp_config.json` (using absolute path to `server.py`), open **TaskBoard** from the Auxiliary Pane `+` menu, and click **Ask Agent**.
+## What Works Out of the Box
+- **Disk Persistence (`~/.quantascale/taskboard.json`):** Tasks survive IDE/server restarts (`TASKBOARD_FILE` env var supported).
+- **Hidden App Tools (`visibility: ["app"]`):** `app_add_task`, `app_update_status`, `app_delete_task`, `app_save_board` keep the AI model's tool list clean.
+- **1-Click Agent Dispatch:** Click **Ask Agent** on any task card to inject it straight into your next coding turn.
 
-## Verify Locally
+## Setup & Ready Prompt
+See [`PROMPT.md`](./PROMPT.md) and [`mcp_config.sample.json`](./mcp_config.sample.json).
+
+## Verify Locally (Includes Restart Persistence Test)
 ```bash
 python -m unittest discover -s tests -v
 ```
