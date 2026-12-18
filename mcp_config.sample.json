@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "quantascale-taskboard": {
+      "command": "python",
+      "args": ["./server.py"]
+    }
+  }
+}
